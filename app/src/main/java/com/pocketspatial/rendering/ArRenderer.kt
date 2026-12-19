@@ -7,17 +7,10 @@ import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.WindowManager
-import com.google.ar.core.Camera
-import com.google.ar.core.Frame
-import com.google.ar.core.Plane
-import com.google.ar.core.Session
-import com.google.ar.core.TrackingFailureReason
-import com.google.ar.core.TrackingState
-import com.google.ar.core.exceptions.CameraNotAvailableException
 import com.pocketspatial.ar.ArSessionManager
 import com.pocketspatial.ar.CameraSnapshot
 import com.pocketspatial.ar.Placement
+import com.pocketspatial.ar.RayCaster
 import com.pocketspatial.models.AppSettings
 import com.pocketspatial.models.ScreenModel
 import com.pocketspatial.screens.ScreenManager
@@ -25,8 +18,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
+import kotlin.math.tan
 
-/** GL thread: ARCore frame loop, camera background, plane overlay, anchored screen quads, tap placement. */
+/** GL thread: sensor tracking, camera background, world-fixed screen quads, tap placement. */
 class ArRenderer(
     private val context: Context,
     private val arSession: ArSessionManager,
@@ -49,15 +43,12 @@ class ArRenderer(
 
     private val main = Handler(Looper.getMainLooper())
     private val background = BackgroundRenderer()
-    private val planes = PlaneRenderer()
     private val quad = ScreenQuadRenderer()
     private val taps = ConcurrentLinkedQueue<FloatArray>()
 
     @Volatile private var resetRequested = false
     private var viewportW = 0
     private var viewportH = 0
-    private var viewportChanged = false
-    private var boundSession: Session? = null
     private var lastMessage: String? = "<unset>"
 
     private val view = FloatArray(16)
@@ -70,17 +61,15 @@ class ArRenderer(
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         background.init()
-        planes.init()
         quad.init()
         manager.invalidateGl() // new GL context: every screen texture must be rebuilt
-        boundSession = null
+        background.surfaceTexture?.let { arSession.attachSurfaceTexture(it) }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         viewportW = width
         viewportH = height
-        viewportChanged = true
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -92,64 +81,46 @@ class ArRenderer(
         }
     }
 
+    private val c2w = FloatArray(9)
+
     private fun drawFrameInternal() {
         manager.drainGlTasks()
         if (resetRequested) doReset()
-
-        val session = arSession.session ?: return
         manager.initPendingGl()
 
-        if (boundSession !== session) {
-            session.setCameraTextureName(background.textureId)
-            boundSession = session
-            viewportChanged = true
-        }
-        if (viewportChanged && viewportW > 0) {
-            @Suppress("DEPRECATION")
-            val rotation = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
-            session.setDisplayGeometry(rotation, viewportW, viewportH)
-            viewportChanged = false
-        }
+        background.update()
+        val info = arSession.cameraInfo
+        background.draw(info, viewportW, viewportH)
 
-        val frame: Frame = try {
-            session.update()
-        } catch (e: CameraNotAvailableException) {
-            postMessage("Camera unavailable. Close other apps that use the camera.")
-            return
-        } catch (e: Exception) {
-            Log.w(TAG, "session.update failed", e)
-            return
-        }
+        if (viewportW <= 0 || viewportH <= 0) return
 
-        val camera = frame.camera
-        background.draw(frame)
-
-        if (camera.trackingState != TrackingState.TRACKING) {
-            // Anchors are not reliable while tracking is lost: hide screens until relocalized.
+        if (!arSession.cameraToWorld(c2w)) {
             for (s in manager.screens) { s.model.worldCache = null; s.inView = false }
             taps.clear()
-            postMessage(trackingMessage(camera))
+            postMessage("Starting motion sensors…")
             return
         }
         postMessage(null)
 
-        camera.getProjectionMatrix(proj, 0, 0.05f, 50f)
-        camera.getViewMatrix(view, 0)
+        // View matrix = inverse of camera-to-world rotation (camera sits at the origin).
+        // c2w is column-major 3x3; its transpose goes into the upper-left of the column-major 4x4.
+        Matrix.setIdentityM(view, 0)
+        for (r in 0 until 3) for (c in 0 until 3) view[c * 4 + r] = c2w[r * 3 + c]
+
+        val aImgPortrait = if (info.sensorOrientation % 180 == 90) info.previewHeight.toFloat() / info.previewWidth
+                           else info.previewWidth.toFloat() / info.previewHeight
+        val aScr = viewportW.toFloat() / viewportH
+        val fvImg = if (info.sensorOrientation % 180 == 90) info.fovLong else info.fovShort
+        val cy = if (aScr < aImgPortrait) 1f else aImgPortrait / aScr
+        val fovY = 2f * Math.atan((tan(fvImg / 2f) * cy).toDouble()).toFloat()
+        Matrix.perspectiveM(proj, 0, Math.toDegrees(fovY.toDouble()).toFloat(), aScr, 0.05f, 50f)
+
         cameraSnapshot = CameraSnapshot(view.clone(), proj.clone(), viewportW, viewportH)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
 
         while (true) {
             val t = taps.poll() ?: break
-            handleTap(frame, camera, t[0], t[1])
-        }
-
-        val placing = placementTarget != null
-        val showPlanes = placing || settings.alwaysShowPlanes
-        if (showPlanes) {
-            planes.draw(
-                session.getAllTrackables(Plane::class.java), view, proj,
-                walls = true, horizontals = settings.showHorizontal
-            )
+            handleTap(t[0], t[1])
         }
 
         drawScreens()
@@ -185,32 +156,18 @@ class ArRenderer(
         }
     }
 
-    private fun handleTap(frame: Frame, camera: Camera, x: Float, y: Float) {
+    private fun handleTap(x: Float, y: Float) {
         val target = placementTarget ?: return
-        for (hit in frame.hitTest(x, y)) {
-            val trackable = hit.trackable
-            if (trackable !is Plane || !trackable.isPoseInPolygon(hit.hitPose)) continue
-            if (trackable.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING) continue
-
-            val world = Placement.worldMatrix(hit.hitPose, trackable.type, camera.pose.translation, target.heightMeters)
-            val anchor = hit.createAnchor()
-            val anchorM = FloatArray(16)
-            anchor.pose.toMatrix(anchorM, 0)
-            val inv = FloatArray(16)
-            Matrix.invertM(inv, 0, anchorM, 0)
-            val local = FloatArray(16)
-            Matrix.multiplyMM(local, 0, inv, 0, world, 0)
-
-            val old = target.anchor
-            target.baseLocal = local
-            target.yawDegrees = 0f
-            target.anchor = anchor
-            old?.detach()
-            placementTarget = null
-            main.post { listener.onPlaced(target) }
+        val snap = cameraSnapshot ?: return
+        val ray = RayCaster.fromScreen(x, y, snap)
+        if (ray == null) {
+            main.post { listener.onPlacementFailed("Could not place the screen. Try again.") }
             return
         }
-        main.post { listener.onPlacementFailed("No surface found there. Keep scanning the wall, then tap a highlighted area.") }
+        target.worldBase = Placement.worldMatrix(ray, settings.placementDistance)
+        target.yawDegrees = 0f
+        placementTarget = null
+        main.post { listener.onPlaced(target) }
     }
 
     private fun doReset() {
@@ -218,9 +175,8 @@ class ArRenderer(
         placementTarget = null
         for (s in manager.screens) s.model.releaseAnchor()
         cameraSnapshot = null
-        boundSession = null
         val error = arSession.recreate()
-        if (error != null) main.post { listener.onFatalError("Could not restart AR: $error") }
+        if (error != null) main.post { listener.onFatalError("Could not restart tracking: $error") }
         else main.post { listener.onResetComplete() }
     }
 
@@ -228,17 +184,6 @@ class ArRenderer(
         if (msg == lastMessage) return
         lastMessage = msg
         main.post { listener.onTrackingMessage(msg) }
-    }
-
-    private fun trackingMessage(camera: Camera): String = when (camera.trackingState) {
-        TrackingState.STOPPED -> "Tracking stopped. Try Reset."
-        else -> when (camera.trackingFailureReason) {
-            TrackingFailureReason.INSUFFICIENT_LIGHT -> "Too dark. Move to a brighter area."
-            TrackingFailureReason.EXCESSIVE_MOTION -> "Moving too fast. Slow down."
-            TrackingFailureReason.INSUFFICIENT_FEATURES -> "Point at a textured surface (not a blank wall)."
-            TrackingFailureReason.CAMERA_UNAVAILABLE -> "Camera unavailable."
-            else -> "Finding your surroundings. Move the phone slowly."
-        }
     }
 
     private companion object {

@@ -25,7 +25,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.ar.core.ArCoreApk
 import com.pocketspatial.R
 import com.pocketspatial.ar.ArSessionManager
 import com.pocketspatial.browser.BrowserController
@@ -94,6 +93,7 @@ class MainActivity : AppCompatActivity(), ScreenManager.Listener, ArRenderer.Lis
 
         val spec = SurfaceSpec.forDisplay(resources.displayMetrics.widthPixels)
         arSession = ArSessionManager(this)
+        arSession.onError = { message -> showBlocking(message, null, null) }
         manager = ScreenManager(this, webHost, spec, settings, this)
         renderer = ArRenderer(this, arSession, manager, settings, this)
         touch = ArTouchController(this, manager, renderer, this)
@@ -137,11 +137,6 @@ class MainActivity : AppCompatActivity(), ScreenManager.Listener, ArRenderer.Lis
             return
         }
 
-        if (ArCoreApk.getInstance().checkAvailability(this).isUnsupported) {
-            showBlocking(getString(R.string.ar_unsupported), null, null)
-            return
-        }
-
         when (val result = arSession.resume()) {
             is ArSessionManager.ResumeResult.Ready -> {
                 hideBlocking()
@@ -150,7 +145,6 @@ class MainActivity : AppCompatActivity(), ScreenManager.Listener, ArRenderer.Lis
                 arStarted = true
                 handler.post(ticker)
             }
-            is ArSessionManager.ResumeResult.InstallRequested -> Unit // Play Store flow; onResume runs again after it
             is ArSessionManager.ResumeResult.Failed -> showBlocking(result.message, null, null)
         }
     }
@@ -240,8 +234,8 @@ class MainActivity : AppCompatActivity(), ScreenManager.Listener, ArRenderer.Lis
         placingModel = model
         placingIsNew = isNew
         renderer.placementTarget = model
-        bannerText.text = if (isNew) "Aim at a wall until it turns blue, then tap it to place the screen."
-        else "Tap a highlighted surface to put \"${model.name}\" there."
+        bannerText.text = if (isNew) "Look where you want the screen, then tap there to place it."
+        else "Tap where you want \"${model.name}\" to appear."
         banner.visibility = View.VISIBLE
         refreshControls()
     }
@@ -281,7 +275,7 @@ class MainActivity : AppCompatActivity(), ScreenManager.Listener, ArRenderer.Lis
     }
 
     private fun showScreenActions(vs: VirtualScreen) {
-        val actions = arrayOf("Select", if (vs.model.isPlaced) "Move to another surface" else "Place on a surface", "Change URL", "Delete")
+        val actions = arrayOf("Select", if (vs.model.isPlaced) "Move to another spot" else "Place it", "Change URL", "Delete")
         MaterialAlertDialogBuilder(this)
             .setTitle(vs.model.name)
             .setItems(actions) { _, which ->
@@ -327,19 +321,32 @@ class MainActivity : AppCompatActivity(), ScreenManager.Listener, ArRenderer.Lis
     }
 
     private fun showSettings() {
-        val items = arrayOf("Always highlight surfaces", "Include floors and tables", "Desktop-style sites", "Keep screen awake")
-        val checked = booleanArrayOf(settings.alwaysShowPlanes, settings.showHorizontal, settings.desktopMode, settings.keepAwake)
+        val items = arrayOf("Desktop-style sites", "Keep screen awake")
+        val checked = booleanArrayOf(settings.desktopMode, settings.keepAwake)
         MaterialAlertDialogBuilder(this)
             .setTitle("Settings")
             .setMultiChoiceItems(items, checked) { _, which, isChecked ->
                 when (which) {
-                    0 -> settings.alwaysShowPlanes = isChecked
-                    1 -> settings.showHorizontal = isChecked
-                    2 -> { settings.desktopMode = isChecked; manager.applyDesktopMode(isChecked) }
-                    3 -> { settings.keepAwake = isChecked; applyKeepAwake() }
+                    0 -> { settings.desktopMode = isChecked; manager.applyDesktopMode(isChecked) }
+                    1 -> { settings.keepAwake = isChecked; applyKeepAwake() }
                 }
             }
             .setPositiveButton("Done", null)
+            .setNeutralButton("Placement distance…") { _, _ -> showDistanceDialog() }
+            .show()
+    }
+
+    private fun showDistanceDialog() {
+        val labels = arrayOf("Near (1.0 m)", "Medium (1.6 m)", "Far (2.5 m)")
+        val values = floatArrayOf(1.0f, 1.6f, 2.5f)
+        val current = values.indexOfFirst { kotlin.math.abs(it - settings.placementDistance) < 0.05f }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("New screens appear…")
+            .setSingleChoiceItems(labels, current) { d, which ->
+                settings.placementDistance = values[which]
+                d.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -355,7 +362,7 @@ class MainActivity : AppCompatActivity(), ScreenManager.Listener, ArRenderer.Lis
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Reset tracking?")
-            .setMessage("ARCore will start over, so your screens lose their positions. They keep their pages and you can place them again.")
+            .setMessage("Tracking will start over and re-centre, so your screens lose their positions. They keep their pages and you can place them again.")
             .setPositiveButton("Reset") { _, _ -> go() }
             .setNegativeButton("Cancel", null)
             .show()

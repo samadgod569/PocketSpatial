@@ -1,20 +1,18 @@
 package com.pocketspatial.models
 
 import android.opengl.Matrix
-import com.google.ar.core.Anchor
-import com.google.ar.core.TrackingState
 import java.util.UUID
 
 /**
- * Pure data for one virtual screen. World pose = anchorPose * baseLocal * rotY(yaw).
+ * Pure data for one virtual screen. World pose = worldBase * rotY(yaw).
  * Size = BASE size * scale (aspect ratio is fixed).
  */
 class ScreenModel(val name: String, initialUrl: String) {
     val id: String = UUID.randomUUID().toString()
 
     @Volatile var url: String = initialUrl
-    @Volatile var anchor: Anchor? = null
-    @Volatile var baseLocal: FloatArray = identity()
+    /** Rigid world matrix (columns right, up, normal, position) set when the screen is placed. */
+    @Volatile var worldBase: FloatArray? = null
     @Volatile var yawDegrees: Float = 0f
     @Volatile var scale: Float = 1f
     @Volatile var visible: Boolean = true
@@ -25,7 +23,7 @@ class ScreenModel(val name: String, initialUrl: String) {
 
     val widthMeters: Float get() = BASE_WIDTH * scale
     val heightMeters: Float get() = BASE_HEIGHT * scale
-    val isPlaced: Boolean get() = anchor != null
+    val isPlaced: Boolean get() = worldBase != null
 
     /** World position in metres, from the last tracked frame. */
     val position: FloatArray?
@@ -33,25 +31,18 @@ class ScreenModel(val name: String, initialUrl: String) {
 
     /** GL thread only. */
     fun computeWorld(): FloatArray? {
-        val a = anchor ?: return null
-        if (a.trackingState != TrackingState.TRACKING) return null
-        val anchorM = FloatArray(16)
-        a.pose.toMatrix(anchorM, 0)
-        val withBase = FloatArray(16)
-        Matrix.multiplyMM(withBase, 0, anchorM, 0, baseLocal, 0)
+        val base = worldBase ?: return null
         val rot = FloatArray(16)
         Matrix.setRotateM(rot, 0, yawDegrees, 0f, 1f, 0f)
         val out = FloatArray(16)
-        Matrix.multiplyMM(out, 0, withBase, 0, rot, 0)
+        Matrix.multiplyMM(out, 0, base, 0, rot, 0)
         return out
     }
 
-    /** GL thread only. */
+    /** Forgets the placement (name kept so callers need no change). */
     fun releaseAnchor() {
-        anchor?.detach()
-        anchor = null
+        worldBase = null
         worldCache = null
-        baseLocal = identity()
     }
 
     companion object {

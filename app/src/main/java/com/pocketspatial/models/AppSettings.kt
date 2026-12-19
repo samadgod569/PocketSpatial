@@ -5,11 +5,9 @@ import android.content.Context
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("pocketspatial", Context.MODE_PRIVATE)
 
-    @Volatile var alwaysShowPlanes: Boolean = prefs.getBoolean("alwaysShowPlanes", false)
-        set(value) { field = value; prefs.edit().putBoolean("alwaysShowPlanes", value).apply() }
-
-    @Volatile var showHorizontal: Boolean = prefs.getBoolean("showHorizontal", true)
-        set(value) { field = value; prefs.edit().putBoolean("showHorizontal", value).apply() }
+    /** Distance in metres at which new screens are placed along the tapped direction. */
+    @Volatile var placementDistance: Float = prefs.getFloat("placementDistance", 1.6f)
+        set(value) { field = value; prefs.edit().putFloat("placementDistance", value).apply() }
 
     @Volatile var desktopMode: Boolean = prefs.getBoolean("desktopMode", false)
         set(value) { field = value; prefs.edit().putBoolean("desktopMode", value).apply() }
