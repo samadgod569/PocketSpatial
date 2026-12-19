@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">PocketSpatial</string>
+    <string name="camera_needed">PocketSpatial needs the camera to show virtual screens in your room.</string>
+    <string name="grant_camera">Grant camera access</string>
+    <string name="ar_unsupported">This device does not support ARCore, so PocketSpatial cannot run on it. See developers.google.com/ar/devices for supported phones.</string>
+</resources>

@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <!-- Real WebViews live here, behind the GL surface. Their pixels are copied into GL textures. -->
+    <FrameLayout
+        android:id="@+id/webHost"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <android.opengl.GLSurfaceView
+        android:id="@+id/glView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingTop="48dp">
+
+        <LinearLayout
+            android:id="@+id/banner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:background="@drawable/bg_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="6dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/bannerText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@android:color/white"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/bannerCancel"
+                style="@style/Pill.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Cancel" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/trackingText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_pill"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:textColor="#FFD166"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingBottom="28dp">
+
+        <HorizontalScrollView
+            android:id="@+id/controlsScroll"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_pill"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button android:id="@+id/btnMove" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Move" />
+                <Button android:id="@+id/btnSmaller" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Size −" />
+                <Button android:id="@+id/btnBigger" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Size +" />
+                <Button android:id="@+id/btnRotL" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⟲ Rotate" />
+                <Button android:id="@+id/btnRotR" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rotate ⟳" />
+                <Button android:id="@+id/btnUrl" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="URL" />
+                <Button android:id="@+id/btnDelete" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Delete" android:textColor="#FF8A80" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill"
+            android:orientation="horizontal">
+
+            <Button android:id="@+id/btnAdd" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Add Screen" />
+            <Button android:id="@+id/btnScreens" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Screens" />
+            <Button android:id="@+id/btnReset" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Reset" />
+            <Button android:id="@+id/btnSettings" style="@style/Pill.Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Settings" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/fullscreenHost"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/blockingPanel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#F2000000"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/blockingText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:textColor="@android:color/white"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/blockingButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>
